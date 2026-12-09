@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DocChat: agentic RAG</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="logo">◆</span> DocChat
+      <div class="tagline">Agentic RAG over your documents</div>
+    </div>
+
+    <label id="dropzone" class="dropzone">
+      <input id="file-input" type="file" multiple hidden
+             accept=".pdf,.md,.markdown,.txt,.rst,.html,.htm,.csv,.json,.py" />
+      <strong>Drop files</strong> or click to upload
+      <small>PDF, Markdown, text, HTML</small>
+    </label>
+
+    <form id="url-form" class="url-form">
+      <input id="url-input" type="url" placeholder="https://… add a web page" required />
+      <button type="submit" title="Add URL">+</button>
+    </form>
+
+    <div id="upload-status" class="status"></div>
+
+    <h3>Documents <span id="doc-count" class="muted"></span></h3>
+    <ul id="doc-list" class="doc-list"></ul>
+
+    <div id="health" class="health"></div>
+  </aside>
+
+  <main class="chat">
+    <header class="chat-header">
+      <label>Engine
+        <select id="engine"></select>
+      </label>
+      <button id="clear-btn" class="ghost">New chat</button>
+    </header>
+
+    <section id="messages" class="messages">
+      <div class="empty" id="empty">
+        <h2>Ask anything about your documents</h2>
+        <p>Answers cite their sources. Click a <span class="cite demo">1</span> to read the passage.</p>
+        <div class="suggestions">
+          <button>How long can the Heron X2 fly, and how does that compare to the X1?</button>
+          <button>What caused the loss-of-link incident and what was done about it?</button>
+          <button>Summarize the employee handbook</button>
+        </div>
+      </div>
+    </section>
+
+    <form id="chat-form" class="composer">
+      <textarea id="question" rows="1" placeholder="Ask a question… (Enter to send, Shift+Enter for newline)"></textarea>
+      <button id="send-btn" type="submit">Send</button>
+    </form>
+  </main>
+
+  <aside id="source-panel" class="source-panel hidden">
+    <header>
+      <div>
+        <div id="source-title" class="source-title"></div>
+        <div id="source-meta" class="muted"></div>
+      </div>
+      <button id="source-close" class="ghost">✕</button>
+    </header>
+    <pre id="source-text" class="source-text"></pre>
+  </aside>
+
+  <script src="app.js"></script>
+</body>
+</html>
