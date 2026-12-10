@@ -21,12 +21,18 @@ Graph:
 Compare with scratch_agent.py: the loop, message bookkeeping, and tool-call
 reassembly that we wrote by hand there are what LangGraph gives you here.
 """
+
 from __future__ import annotations
 
 from typing import AsyncIterator
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -50,7 +56,10 @@ def make_langchain_tools(ctx: ToolContext) -> list[BaseTool]:
 
     return [
         StructuredTool.from_function(
-            func=bind(spec.name), name=spec.name, description=spec.description, args_schema=spec.args_model
+            func=bind(spec.name),
+            name=spec.name,
+            description=spec.description,
+            args_schema=spec.args_model,
         )
         for spec in TOOLS
     ]
@@ -63,7 +72,9 @@ def build_graph(model: BaseChatModel, tools: list[BaseTool], max_steps: int):
     async def agent(state: AgentState) -> dict:
         final_step = state.get("steps", 0) >= max_steps - 1
         llm = answer_only if final_step else with_tools
-        response = await llm.ainvoke([SystemMessage(AGENT_SYSTEM_PROMPT), *state["messages"]])
+        response = await llm.ainvoke(
+            [SystemMessage(AGENT_SYSTEM_PROMPT), *state["messages"]]
+        )
         return {"messages": [response], "steps": state.get("steps", 0) + 1}
 
     graph = StateGraph(AgentState)
@@ -79,23 +90,42 @@ def default_model() -> BaseChatModel:
     from langchain_openai import ChatOpenAI
 
     s = get_settings()
-    return ChatOpenAI(model=s.chat_model, api_key=s.openai_api_key or None, temperature=0)
+    return ChatOpenAI(
+        model=s.chat_model,
+        api_key=s.openai_api_key or None,
+        base_url=s.openai_base_url or None,
+        temperature=1,
+        reasoning_effort=s.chat_reasoning_effort,
+    )
 
 
 class LangGraphAgent:
     name = "langgraph"
 
     def __init__(
-        self, retriever: HybridRetriever, model: BaseChatModel | None = None, max_steps: int | None = None
+        self,
+        retriever: HybridRetriever,
+        model: BaseChatModel | None = None,
+        max_steps: int | None = None,
     ):
         self.retriever = retriever
         self.model = model
         self.max_steps = max_steps or get_settings().agent_max_steps
 
-    async def astream(self, question: str, history: list[dict] | None = None) -> AsyncIterator[Event]:
+    async def astream(
+        self, question: str, history: list[dict] | None = None
+    ) -> AsyncIterator[Event]:
         ctx = ToolContext(self.retriever)
-        graph = build_graph(self.model or default_model(), make_langchain_tools(ctx), self.max_steps)
-        inputs = {"messages": [*history_messages(history), {"role": "user", "content": question}], "steps": 0}
+        graph = build_graph(
+            self.model or default_model(), make_langchain_tools(ctx), self.max_steps
+        )
+        inputs = {
+            "messages": [
+                *history_messages(history),
+                {"role": "user", "content": question},
+            ],
+            "steps": 0,
+        }
         answer = ""
 
         # "messages" mode streams LLM tokens; "updates" mode gives each node's output.
@@ -106,7 +136,9 @@ class LangGraphAgent:
         ):
             if mode == "messages":
                 msg, meta = payload
-                if meta.get("langgraph_node") == "agent" and isinstance(msg, (AIMessageChunk, AIMessage)):
+                if meta.get("langgraph_node") == "agent" and isinstance(
+                    msg, (AIMessageChunk, AIMessage)
+                ):
                     text = msg.content if isinstance(msg.content, str) else ""
                     if text:
                         answer += text
@@ -116,12 +148,18 @@ class LangGraphAgent:
                     for m in (update or {}).get("messages", []):
                         if node == "agent" and isinstance(m, AIMessage):
                             for tc in m.tool_calls:
-                                yield {"type": "tool_call", "name": tc["name"], "args": tc["args"]}
+                                yield {
+                                    "type": "tool_call",
+                                    "name": tc["name"],
+                                    "args": tc["args"],
+                                }
                         elif node == "tools" and isinstance(m, ToolMessage):
                             yield {
                                 "type": "tool_result",
                                 "name": m.name,
-                                "summary": summarize_result(m.name or "", str(m.content)),
+                                "summary": summarize_result(
+                                    m.name or "", str(m.content)
+                                ),
                             }
 
         yield {"type": "citations", "citations": ctx.registry.cited_in(answer)}

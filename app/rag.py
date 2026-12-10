@@ -32,7 +32,7 @@ class BasicRAG:
             {"role": "user", "content": question},
         ]
         answer = ""
-        async for chunk in llm.achat_stream(messages, temperature=0):
+        async for chunk in llm.achat_stream(messages, **llm.sampling()):
             if chunk.choices and (delta := chunk.choices[0].delta.content):
                 answer += delta
                 yield {"type": "token", "text": delta}

@@ -70,6 +70,25 @@
     <pre id="source-text" class="source-text"></pre>
   </aside>
 
+  <aside id="artifact-panel" class="artifact-panel hidden">
+    <header>
+      <div id="artifact-title" class="source-title"></div>
+      <div class="artifact-actions">
+        <div class="tabs">
+          <button id="tab-preview" class="active">Preview</button>
+          <button id="tab-code">Code</button>
+        </div>
+        <button id="artifact-reload" class="ghost" title="Reload">↻</button>
+        <button id="artifact-copy" class="ghost" title="Copy code">Copy</button>
+        <button id="artifact-download" class="ghost" title="Download .html">⤓</button>
+        <button id="artifact-close" class="ghost" title="Close">✕</button>
+      </div>
+    </header>
+    <!-- No allow-same-origin: artifact code can't reach the app, its cookies, or /api. -->
+    <iframe id="artifact-frame" sandbox="allow-scripts" title="Artifact preview"></iframe>
+    <pre id="artifact-code" class="artifact-code hidden"></pre>
+  </aside>
+
   <script src="app.js"></script>
 </body>
 </html>

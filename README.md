@@ -16,6 +16,7 @@ A **basic RAG** baseline (retrieve once, then answer) is also included. You can 
 - **An agent that decides what to do:** it can search several times, rephrase queries, limit a search to specific documents, list the documents, or summarize a whole document (map-reduce)
 - **Grounded answers:** citations like `[n]` link to the source passage, and the agent says so when the documents don't contain the answer
 - **Streaming UI:** tokens stream live, a step trace shows each tool call, and you can click a citation to read the source passage
+- **Artifacts:** ask for a chart, diagram, or timeline and the agent writes a self-contained HTML/canvas page that renders live in a side panel (sandboxed iframe, network blocked by CSP), with Preview/Code tabs, copy, and download
 - **Evaluation:** retrieval hit@k and MRR, plus LLM-as-judge scores for correctness and groundedness, comparing all three engines
 
 ## Architecture
@@ -101,6 +102,28 @@ Open http://localhost:8000 and upload the files in `samples/`. They describe a f
 - *How long can the Heron X2 fly, and how does that compare to the X1?*
 - *What caused the loss-of-link incident and what was done about it?*
 - *What dental insurance does Northwind offer?* The agent should say this isn't in the documents.
+
+### Azure OpenAI and other OpenAI-compatible endpoints
+
+Set these in `.env`. `CHAT_MODEL` is the deployment name:
+
+```bash
+OPENAI_API_KEY=<azure key>
+OPENAI_BASE_URL=https://<resource>.services.ai.azure.com/openai/v1
+CHAT_MODEL=<chat deployment>
+EMBEDDING_MODEL=<embedding deployment>
+CHAT_TEMPERATURE=default   # for models that reject temperature=0 (e.g. reasoning models)
+CHAT_REASONING_EFFORT=none # if the model rejects tool calls with reasoning on /chat/completions
+```
+
+If that endpoint has no embedding deployment, give embeddings their own credentials. With only `EMBEDDING_API_KEY` set, embeddings go to api.openai.com:
+
+```bash
+EMBEDDING_API_KEY=sk-...
+EMBEDDING_BASE_URL=        # optional
+```
+
+Changing the embedding model invalidates the existing index, so delete `data/` and re-upload your documents.
 
 ### CLI
 

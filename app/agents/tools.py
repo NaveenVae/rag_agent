@@ -82,7 +82,7 @@ def summarize_document(ctx: ToolContext, doc_id: str, focus: str | None = None) 
 
     def summarize(text: str, words: int) -> str:
         prompt = SUMMARIZE_PROMPT.format(focus=focus_txt, words=words, text=text)
-        return llm.chat([{"role": "user", "content": prompt}], temperature=0)
+        return llm.chat([{"role": "user", "content": prompt}], **llm.sampling())
 
     if len(groups) == 1:
         summary = summarize(groups[0], 250)
