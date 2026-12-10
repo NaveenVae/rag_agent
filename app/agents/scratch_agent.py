@@ -54,7 +54,7 @@ class ScratchAgent:
                 messages,
                 tools=tools,
                 tool_choice="none" if last_step else "auto",
-                temperature=0,
+                **llm.sampling(),
             ):
                 if not chunk.choices:
                     continue

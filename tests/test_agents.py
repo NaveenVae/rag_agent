@@ -1,5 +1,6 @@
 from app import llm
 from app.agents.base import history_messages
+from app.agents.citations import strip_citations
 from app.agents.scratch_agent import ScratchAgent
 from app.agents.tools import ToolContext, openai_tool_schemas, run_tool
 from app.rag import BasicRAG
@@ -44,6 +45,23 @@ def test_history_strips_citations_and_bad_roles():
         {"role": "user", "content": "q"},
         {"role": "assistant", "content": "It is 52 minutes ."},
     ]
+
+
+ARTIFACT = '<artifact title="Chart"><script>const v = data[2];</script></artifact>'
+
+
+def test_artifact_code_is_not_read_as_citations(retriever):
+    ctx = ToolContext(retriever)
+    run_tool(ctx, "search_documents", {"query": "vacation days"})
+    assert len(ctx.registry.all()) >= 2  # so a stray [2] would otherwise count
+    answer = f"Days off [1].\n{ARTIFACT}\nMore text."
+    assert [c["n"] for c in ctx.registry.cited_in(answer)] == [1]
+    # An artifact still streaming (no closing tag) is ignored too.
+    assert ctx.registry.cited_in("See chart <artifact>x = a[2]") == []
+
+
+def test_strip_citations_keeps_artifact_code():
+    assert strip_citations(f"Fact [1]. {ARTIFACT} [3]") == f"Fact . {ARTIFACT} "
 
 
 async def test_scratch_agent_tool_loop(retriever, monkeypatch):

@@ -4,6 +4,8 @@ const $ = (sel) => document.querySelector(sel);
 const state = {
   history: [],          // [{role, content}] sent to the API for follow-up questions
   citations: new Map(), // message element -> Map(n -> citation)
+  artifacts: new Map(), // message element -> [{title, code, complete, truncated}]
+  open: null,           // artifact shown in the panel: {el, i, loaded}
   busy: false,
 };
 
@@ -82,6 +84,141 @@ function renderMarkdown(src) {
     }
   }
   return html;
+}
+
+// ---------------------------------------------------------------- artifacts
+
+// The model wraps self-contained HTML in <artifact title="…">…</artifact>.
+// The last one may still be streaming, so a missing closing tag matches end of input.
+const ARTIFACT_RE = /<artifact\b([^>]*)>([\s\S]*?)(<\/artifact>|$)/gi;
+
+// Artifacts run in a sandboxed iframe with no network access, so content from
+// untrusted documents can't make them exfiltrate data.
+const ARTIFACT_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+  "img-src data: blob:; font-src data:; media-src data: blob:";
+
+function parseAnswer(src, streaming) {
+  const segments = [];
+  const artifacts = [];
+  let last = 0;
+  for (const m of src.matchAll(ARTIFACT_RE)) {
+    segments.push({ text: src.slice(last, m.index) });
+    const title = m[1].match(/title\s*=\s*"([^"]*)"/i)?.[1] || "Artifact";
+    const code = m[2].trim().replace(/^```[\w-]*\n?/, "").replace(/\n?```$/, "");
+    const closed = Boolean(m[3]);
+    artifacts.push({ title, code, complete: closed || !streaming, truncated: !closed && !streaming });
+    segments.push({ artifact: artifacts.length - 1 });
+    last = m.index + m[0].length;
+  }
+  segments.push({ text: src.slice(last) });
+
+  // Drop stray code fences the model may put around an artifact.
+  segments.forEach((s, k) => {
+    if (!("text" in s)) return;
+    if (segments[k + 1]?.artifact !== undefined) s.text = s.text.replace(/```[\w-]*\s*$/, "");
+    if (segments[k - 1]?.artifact !== undefined) s.text = s.text.replace(/^\s*```/, "");
+  });
+  // Hide a half-streamed opening tag such as "<artif" until it completes.
+  const tail = segments[segments.length - 1];
+  if (streaming) tail.text = tail.text.replace(/<(?:a(?:r(?:t(?:i(?:f(?:a(?:c(?:t\b[^>]*)?)?)?)?)?)?)?)?$/i, "");
+  return { segments, artifacts };
+}
+
+function artifactCard(a, i) {
+  const lines = a.code ? a.code.split("\n").length : 0;
+  const meta = !a.complete ? `Writing… ${lines} lines`
+    : a.truncated ? `Truncated · ${lines} lines · click to open`
+    : `Interactive HTML · ${lines} lines · click to open`;
+  return `<button class="artifact-card${a.complete ? "" : " pending"}" data-i="${i}">
+    <span class="icon">◧</span>
+    <span><span class="title">${escapeHtml(a.title)}</span><span class="meta">${meta}</span></span>
+  </button>`;
+}
+
+function renderAnswer(el, answer, streaming) {
+  const { segments, artifacts } = parseAnswer(answer, streaming);
+  state.artifacts.set(el, artifacts);
+  el.querySelector(".bubble").innerHTML = segments
+    .map((s) => ("text" in s ? renderMarkdown(s.text) : artifactCard(artifacts[s.artifact], s.artifact)))
+    .join("");
+  return artifacts;
+}
+
+function buildSrcdoc(code) {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}">`;
+  if (/<head[^>]*>/i.test(code)) return code.replace(/<head[^>]*>/i, (m) => m + meta);
+  if (/<html[^>]*>/i.test(code)) return code.replace(/<html[^>]*>/i, (m) => `${m}<head>${meta}</head>`);
+  return `<!doctype html><html><head><meta charset="utf-8">${meta}</head><body>${code}</body></html>`;
+}
+
+function setArtifactTab(tab) {
+  $("#tab-preview").classList.toggle("active", tab === "preview");
+  $("#tab-code").classList.toggle("active", tab === "code");
+  $("#artifact-frame").classList.toggle("hidden", tab !== "preview");
+  $("#artifact-code").classList.toggle("hidden", tab !== "code");
+}
+
+function currentArtifact() {
+  const o = state.open;
+  return o && state.artifacts.get(o.el)?.[o.i];
+}
+
+// Bring the panel up to date: stream code while the artifact is being written,
+// then load the preview once it is complete.
+function syncArtifactPanel() {
+  const a = currentArtifact();
+  if (!a) return;
+  $("#artifact-title").textContent = a.title;
+  const codeEl = $("#artifact-code");
+  if (codeEl.textContent !== a.code) {
+    codeEl.textContent = a.code;
+    if (!a.complete) codeEl.scrollTop = codeEl.scrollHeight;
+  }
+  if (a.complete && state.open.loaded !== a.code) {
+    $("#artifact-frame").srcdoc = buildSrcdoc(a.code);
+    state.open.loaded = a.code;
+    setArtifactTab("preview");
+  }
+}
+
+function openArtifact(el, i) {
+  if (!state.artifacts.get(el)?.[i]) return;
+  state.open = { el, i, loaded: null };
+  $("#source-panel").classList.add("hidden");
+  $("#artifact-panel").classList.remove("hidden");
+  $("#artifact-frame").srcdoc = "";
+  setArtifactTab("code");
+  syncArtifactPanel();
+}
+
+function setupArtifacts() {
+  $("#tab-preview").onclick = () => setArtifactTab("preview");
+  $("#tab-code").onclick = () => setArtifactTab("code");
+  $("#artifact-close").onclick = () => {
+    $("#artifact-panel").classList.add("hidden");
+    state.open = null;
+  };
+  $("#artifact-reload").onclick = () => {
+    if (!state.open) return;
+    state.open.loaded = null;
+    syncArtifactPanel();
+  };
+  $("#artifact-copy").onclick = async (e) => {
+    const a = currentArtifact();
+    if (!a) return;
+    await navigator.clipboard.writeText(a.code);
+    e.target.textContent = "Copied";
+    setTimeout(() => (e.target.textContent = "Copy"), 1200);
+  };
+  $("#artifact-download").onclick = () => {
+    const a = currentArtifact();
+    if (!a) return;
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([buildSrcdoc(a.code)], { type: "text/html" }));
+    link.download = `${a.title.replace(/[^\w-]+/g, "_").replace(/^_|_$/g, "") || "artifact"}.html`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
 }
 
 // ---------------------------------------------------------------- documents
@@ -208,6 +345,7 @@ async function ask(question) {
 
   let answer = "";
   let toolCalls = 0;
+  let artifactsSeen = 0;
   const started = performance.now();
   const summary = (text) => (steps.querySelector("summary").innerHTML = text);
 
@@ -222,7 +360,13 @@ async function ask(question) {
     for await (const ev of readSSE(res)) {
       if (ev.type === "token") {
         answer += ev.text;
-        bubble.innerHTML = renderMarkdown(answer);
+        const artifacts = renderAnswer(el, answer, true);
+        if (artifacts.length > artifactsSeen) {
+          artifactsSeen = artifacts.length;
+          openArtifact(el, artifacts.length - 1); // auto-open new artifacts, like Claude
+        } else if (state.open?.el === el) {
+          syncArtifactPanel();
+        }
       } else if (ev.type === "tool_call") {
         toolCalls++;
         steps.classList.remove("hidden");
@@ -244,6 +388,12 @@ async function ask(question) {
     bubble.innerHTML += `<p class="error">⚠ ${escapeHtml(e.message)}</p>`;
   } finally {
     bubble.classList.remove("cursor");
+    if (answer) {
+      const errors = [...bubble.querySelectorAll(".error")].map((e) => e.outerHTML).join("");
+      renderAnswer(el, answer, false); // final pass: settles any artifact left unclosed
+      bubble.insertAdjacentHTML("beforeend", errors);
+      if (state.open?.el === el) syncArtifactPanel();
+    }
     const secs = ((performance.now() - started) / 1000).toFixed(1);
     summary(`⚙ ${toolCalls} tool call${toolCalls === 1 ? "" : "s"} · ${secs}s`);
     const tag = document.createElement("div");
@@ -277,6 +427,8 @@ function showSource(c) {
   $("#source-title").textContent = `[${c.n}] ${c.doc_name}`;
   $("#source-meta").textContent = c.page ? `Page ${c.page}` : "";
   $("#source-text").textContent = c.text;
+  $("#artifact-panel").classList.add("hidden");
+  state.open = null;
   $("#source-panel").classList.remove("hidden");
 }
 
@@ -298,6 +450,8 @@ function setupChat() {
 
   // Citation clicks (inline [n] buttons and source chips) via event delegation.
   $("#messages").addEventListener("click", (e) => {
+    const card = e.target.closest(".artifact-card");
+    if (card) return openArtifact(card.closest(".msg"), Number(card.dataset.i));
     const btn = e.target.closest(".cite, .source-chip");
     if (!btn) return;
     const c = state.citations.get(btn.closest(".msg"))?.get(btn.dataset.n);
@@ -321,5 +475,6 @@ async function loadHealth() {
 
 setupUploads();
 setupChat();
+setupArtifacts();
 loadHealth();
 loadDocuments();

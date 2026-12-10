@@ -11,6 +11,8 @@ import threading
 from app.models import Hit
 
 _CITE = re.compile(r"\[(\d+)\]")
+# HTML artifacts contain code (e.g. `data[1]`) that must not be read as citations.
+_ARTIFACT = re.compile(r"<artifact\b[^>]*>.*?(?:</artifact>|$)", re.S | re.I)
 
 
 class CitationRegistry:
@@ -33,14 +35,19 @@ class CitationRegistry:
 
     def cited_in(self, text: str) -> list[dict]:
         """Citations actually referenced in the answer, in numeric order."""
-        used = {int(m) for m in _CITE.findall(text)}
+        used = {int(m) for m in _CITE.findall(_ARTIFACT.sub("", text))}
         return [self._items[n] for n in sorted(used) if n in self._items]
 
 
 def strip_citations(text: str) -> str:
     """Remove [n] markers (used when replaying old answers as history, since
     numbers are only valid within the turn that produced them)."""
-    return _CITE.sub("", text)
+    parts, last = [], 0
+    for m in _ARTIFACT.finditer(text):  # leave artifact code untouched
+        parts += [_CITE.sub("", text[last : m.start()]), m.group(0)]
+        last = m.end()
+    parts.append(_CITE.sub("", text[last:]))
+    return "".join(parts)
 
 
 def format_hits(hits: list[Hit], registry: CitationRegistry) -> str:
